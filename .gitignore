@@ -1,0 +1,12 @@
+# 依存パッケージ（npm installで再生成）
+node_modules/
+
+# OSが生成するファイル
+.DS_Store
+Thumbs.db
+
+# マシン固有のClaude Code設定（個人の絶対パスを含む）
+.claude/settings.local.json
+
+# ログ
+*.log

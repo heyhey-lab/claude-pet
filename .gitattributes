@@ -1,0 +1,5 @@
+# 改行コードの正規化（Windowsでのclone時にシェルスクリプトが壊れないように）
+* text=auto
+*.sh text eol=lf
+*.webp binary
+*.png binary

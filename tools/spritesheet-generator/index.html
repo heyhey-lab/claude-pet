@@ -1,0 +1,252 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>spritesheet generator</title>
+<style>
+  body { margin: 0; background: #1a1a1e; color: #eee; font-family: system-ui, sans-serif; }
+  #wrap { padding: 16px; }
+  canvas { background:
+    repeating-conic-gradient(#33333a 0% 25%, #26262b 0% 50%) 50% / 24px 24px;
+    image-rendering: auto; max-width: 100%; height: auto; border: 1px solid #444; }
+  .hint { font-size: 12px; opacity: .7; margin: 8px 0; }
+</style>
+<div id="wrap">
+  <div class="hint">Crimson Click — 8×9 grid, 192×208px/frame, transparent background</div>
+  <canvas id="c" width="1536" height="1872"></canvas>
+</div>
+<script>
+'use strict';
+
+// ===== 仕様（renderer.js と一致させる） =====
+const FRAME_W = 192, FRAME_H = 208, COLS = 8, ROWS = 9;
+
+// 状態ごとの行番号とフレーム数
+const STATES = [
+  { name: 'idle',   row: 0, frames: 4 },
+  { name: 'wave',   row: 1, frames: 4 },
+  { name: 'run',    row: 2, frames: 6 },
+  { name: 'failed', row: 3, frames: 3 },
+  { name: 'review', row: 4, frames: 4 },
+  { name: 'jump',   row: 5, frames: 4 },
+];
+
+// ===== 配色（pet.json の説明に準拠） =====
+const CRIMSON = '#c62d38';
+const CRIMSON_D = '#9c2029';
+const CHARCOAL = '#2c2c33';
+const CHARCOAL_L = '#3b3b45';
+const WHITE = '#ffffff';
+const EYE_DARK = '#1a1a1f';
+
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+
+// なめらかな往復イージング
+const tri = t => (t < .5 ? t * 2 : 2 - t * 2); // 0→1→0
+
+/**
+ * チビキャラを1コマ描く。中心(cx,cy)基準、足元はコマ下寄り。
+ * o: { armWaveL, armWaveR(rad), legPhase, bob(px), squash(0-1),
+ *      eye('open'|'blink'|'sad'|'flat'), tool(null|'glass'), rot(rad), sweat }
+ */
+function drawChibi(cx, cy, o) {
+  const s = 1; // 基本スケール
+  ctx.save();
+  ctx.translate(cx, cy + (o.bob || 0));
+  if (o.rot) ctx.rotate(o.rot);
+
+  const sq = o.squash || 0;               // 縦つぶれ
+  const sy = 1 - sq * 0.18;
+  const sx = 1 + sq * 0.14;
+  ctx.scale(sx * s, sy * s);
+
+  // ---- 影 ----
+  ctx.save();
+  ctx.scale(1 / (sx), 1 / (sy)); // 影はつぶれの影響を弱める
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  ctx.beginPath();
+  ctx.ellipse(0, 86, 44 - (o.bob || 0) * 0.25, 11, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // ---- 脚 ----
+  const lp = o.legPhase || 0;
+  const legSwing = Math.sin(lp) * 16;
+  drawLimb(-16, 40, 40, 40 + Math.max(0, legSwing), 13, CHARCOAL);   // 左脚
+  drawLimb( 16, 40, 40, 40 - Math.max(0, legSwing), 13, CHARCOAL);   // 右脚
+  // 足
+  ctx.fillStyle = CHARCOAL_L;
+  foot(-16, 80 + Math.max(0, legSwing));
+  foot( 16, 80 - Math.max(0, legSwing));
+
+  // ---- 胴（クリムゾンのツナギ風） ----
+  roundBody(-30, -20, 60, 74, 22, CRIMSON, CRIMSON_D);
+
+  // ---- 腕 ----
+  const aL = o.armWaveL || 0;
+  const aR = o.armWaveR || 0;
+  drawArm(-30, -6, aL, 'L');
+  drawArm( 30, -6, aR, 'R');
+  // 手にツール（review時のルーペ）
+  if (o.tool === 'glass') drawGlass(30, -6, aR);
+
+  // ---- 頭 ----
+  ctx.save();
+  ctx.fillStyle = CHARCOAL;
+  roundRect(-40, -104, 80, 78, 30);
+  ctx.fill();
+  // ほっぺの赤みアクセント
+  ctx.fillStyle = 'rgba(198,45,56,0.35)';
+  ctx.beginPath(); ctx.ellipse(-24, -50, 8, 5, 0, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse( 24, -50, 8, 5, 0, 0, 7); ctx.fill();
+  // アンテナ
+  ctx.strokeStyle = CRIMSON; ctx.lineWidth = 4; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(0, -104); ctx.lineTo(0, -122); ctx.stroke();
+  ctx.fillStyle = CRIMSON; ctx.beginPath(); ctx.arc(0, -126, 6, 0, 7); ctx.fill();
+  ctx.restore();
+
+  // ---- 目（白いディスプレイ目） ----
+  drawEyes(o.eye || 'open');
+
+  // ---- 汗（failed用） ----
+  if (o.sweat) {
+    ctx.fillStyle = 'rgba(120,180,255,0.9)';
+    ctx.beginPath();
+    ctx.moveTo(34, -78); ctx.quadraticCurveTo(44, -66, 34, -60);
+    ctx.quadraticCurveTo(26, -66, 34, -78); ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function roundBody(x, y, w, h, r, fill, stroke) {
+  roundRect(x, y, w, h, r);
+  ctx.fillStyle = fill; ctx.fill();
+  ctx.lineWidth = 4; ctx.strokeStyle = stroke; ctx.stroke();
+  // 胸のワンポイント
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  ctx.beginPath(); ctx.arc(x + w / 2, y + 30, 5, 0, 7); ctx.fill();
+}
+
+function drawLimb(x, y, len, len2, w, color) {
+  ctx.strokeStyle = color; ctx.lineWidth = w; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, len2 + 30); ctx.stroke();
+}
+
+function foot(x, y) {
+  ctx.beginPath(); ctx.ellipse(x, y, 14, 8, 0, 0, 7); ctx.fill();
+}
+
+function drawArm(x, y, ang, side) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(ang);
+  ctx.strokeStyle = CRIMSON_D; ctx.lineWidth = 12; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, 30); ctx.stroke();
+  // 手
+  ctx.fillStyle = WHITE;
+  ctx.beginPath(); ctx.arc(0, 34, 8, 0, 7); ctx.fill();
+  ctx.restore();
+}
+
+function drawGlass(x, y, ang) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(ang);
+  ctx.translate(0, 40);
+  ctx.strokeStyle = '#d8d8e0'; ctx.lineWidth = 5;
+  ctx.beginPath(); ctx.arc(0, 0, 14, 0, 7); ctx.stroke();
+  ctx.fillStyle = 'rgba(180,220,255,0.35)';
+  ctx.beginPath(); ctx.arc(0, 0, 14, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#8a8a95'; ctx.lineWidth = 6;
+  ctx.beginPath(); ctx.moveTo(10, 10); ctx.lineTo(20, 22); ctx.stroke();
+  ctx.restore();
+}
+
+function drawEyes(mode) {
+  const ex = 15, ey = -66;
+  ctx.fillStyle = WHITE;
+  if (mode === 'blink' || mode === 'flat') {
+    ctx.strokeStyle = WHITE; ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-ex - 8, ey); ctx.lineTo(-ex + 8, ey); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(ex - 8, ey); ctx.lineTo(ex + 8, ey); ctx.stroke();
+    return;
+  }
+  if (mode === 'sad') {
+    // 下向きカーブの半目
+    for (const s of [-1, 1]) {
+      ctx.beginPath();
+      ctx.ellipse(s * ex, ey + 2, 9, 6, 0, 0, Math.PI, true);
+      ctx.fill();
+    }
+    return;
+  }
+  // open: 縦長の白目 + 暗いハイライト
+  for (const s of [-1, 1]) {
+    ctx.fillStyle = WHITE;
+    ctx.beginPath(); ctx.ellipse(s * ex, ey, 8, 12, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = EYE_DARK;
+    ctx.beginPath(); ctx.ellipse(s * ex + 2, ey + 3, 3, 4, 0, 0, 7); ctx.fill();
+  }
+}
+
+// ===== 各状態のフレーム生成 =====
+function poseFor(state, i, n) {
+  const t = i / n;            // 0..1
+  const p = tri(t);           // 0→1→0
+  const cyc = (i / n) * Math.PI * 2;
+  switch (state) {
+    case 'idle':
+      return { bob: -Math.sin(cyc) * 3, eye: i === 2 ? 'blink' : 'open',
+               armWaveL: 0.12, armWaveR: -0.12 };
+    case 'wave':
+      return { bob: -2, eye: 'open',
+               armWaveL: 0.1, armWaveR: -0.6 - p * 1.7 };
+    case 'run':
+      return { bob: -Math.abs(Math.sin(cyc)) * 6, legPhase: cyc, eye: 'open',
+               armWaveL: 0.5 + Math.sin(cyc) * 0.4, armWaveR: -0.5 - Math.sin(cyc) * 0.4 };
+    case 'failed':
+      return { bob: 4 + i * 2, eye: 'sad', squash: 0.5 + i * 0.15, sweat: true,
+               armWaveL: 0.5, armWaveR: -0.5 };
+    case 'review':
+      return { bob: -2, eye: 'open', tool: 'glass',
+               armWaveL: 0.2, armWaveR: -1.0 - p * 0.4 };
+    case 'jump':
+      // 0:かがむ 1:飛ぶ 2:頂点 3:着地前
+      const arc = [8, -22, -34, -10][i] ?? 0;
+      const sqz = [0.6, 0, 0, 0.3][i] ?? 0;
+      return { bob: arc, squash: sqz, eye: i === 0 ? 'blink' : 'open',
+               armWaveL: -1.2, armWaveR: 1.2, legPhase: i === 2 ? 0.6 : 0 };
+    default:
+      return { eye: 'open' };
+  }
+}
+
+function render() {
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  for (const st of STATES) {
+    for (let i = 0; i < st.frames; i++) {
+      const cx = i * FRAME_W + FRAME_W / 2;
+      const cy = st.row * FRAME_H + FRAME_H / 2 + 26; // やや下寄せ
+      drawChibi(cx, cy, poseFor(st.name, i, st.frames));
+    }
+  }
+}
+
+// WebP dataURL を返す（品質0.92）
+window.__generate = function () {
+  render();
+  return cv.toDataURL('image/webp', 0.92);
+};
+
+render();
+</script>

@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:" />
+  <title>claude-pet</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="pet">
+    <div class="pet__bubble" id="bubble" hidden></div>
+    <div class="pet__stage" id="stage">
+      <canvas class="pet__canvas" id="pet-canvas"></canvas>
+      <div class="pet__resize" id="resize-handle" title="ドラッグでサイズ変更">
+        <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true">
+          <path d="M6 18 L18 6" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" />
+          <path d="M6 12 L6 18 L12 18" fill="none" stroke="#fff" stroke-width="2.4"
+            stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M18 12 L18 6 L12 6" fill="none" stroke="#fff" stroke-width="2.4"
+            stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </div>
+    </div>
+  </div>
+  <script src="renderer.js"></script>
+</body>
+</html>

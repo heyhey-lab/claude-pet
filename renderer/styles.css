@@ -1,0 +1,122 @@
+/* 透過ウィンドウ用: 背景を完全透明にする（これがないと白い矩形が出る） */
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", sans-serif;
+}
+
+.pet {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  width: 100vw;
+  height: 100vh;
+  padding-bottom: 6px;
+  box-sizing: border-box;
+}
+
+.pet__bubble {
+  max-width: 200px;
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  background: rgba(255, 255, 255, 0.95);
+  border: 2px solid #333;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #222;
+  text-align: center;
+  position: relative;
+  animation: bubble-pop 0.18s ease-out;
+}
+
+/* 吹き出しのしっぽ */
+.pet__bubble::after {
+  content: "";
+  position: absolute;
+  bottom: -8px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-left: 7px solid transparent;
+  border-right: 7px solid transparent;
+  border-top: 8px solid #333;
+}
+
+@keyframes bubble-pop {
+  from {
+    transform: scale(0.7);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+/* ペットとリサイズハンドルをまとめる箱（キャンバスと同サイズ） */
+.pet__stage {
+  position: relative;
+  display: inline-block;
+  line-height: 0;
+}
+
+/* 左下のリサイズハンドル: ホバー時／リサイズ中のみ表示 */
+.pet__resize {
+  position: absolute;
+  bottom: -2px;
+  left: -2px;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: rgba(30, 30, 30, 0.82);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: nesw-resize;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.pet__stage:hover .pet__resize,
+.pet--resizing .pet__resize {
+  opacity: 1;
+}
+
+.pet__canvas {
+  cursor: grab;
+  /* idle中のゆっくりした上下動で「呼吸」しているように見せる */
+  animation: pet-bob 3.2s ease-in-out infinite;
+  filter: drop-shadow(0 6px 5px rgba(0, 0, 0, 0.28));
+}
+
+.pet__canvas:active {
+  cursor: grabbing;
+}
+
+@keyframes pet-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+/* run中は少し速く弾む */
+.pet--run .pet__canvas {
+  animation-duration: 1.1s;
+}
+
+/* 動作の激しい状態ではbobを止めてスプライト側の動きに任せる */
+.pet--wave .pet__canvas,
+.pet--jump .pet__canvas,
+.pet--failed .pet__canvas {
+  animation: none;
+}
